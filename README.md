@@ -24,7 +24,7 @@ Full specification, decisions and their rationale: [SPEC.md](SPEC.md).
 
 This runs, per module:
 
-| Module | Unit tests (`*Test`, Surefire) | Integration tests (`*IT`, Failsafe) |
+| Module | Unit tests (`src/test`, `*Test`, Surefire) | Integration tests (`src/test-integration`, or `src/test-e2e` for e2e; `*IT`, Failsafe) |
 |--------|--------------------------------|-------------------------------------|
 | `authorization-server` | key generation and rotation, subject validation, token claims | `@SpringBootTest` + MockMvc: token issuance, error cases, JWKS, rotation, admin security |
 | `resource-server` | greeting service | `@SpringBootTest` + MockMvc, with a fake JWKS served by OkHttp `MockWebServer`: valid / missing / malformed / expired / wrong issuer / wrong audience / unknown key / forged key / unsigned (`alg: none`) tokens, missing scope (403), key picked up after rotation |
@@ -148,6 +148,9 @@ Details and rationale in [SPEC.md §3](SPEC.md#3-design-decisions-agreed-during-
 authorization-server/   Spring Authorization Server, key management, admin API
 resource-server/        HelloWorld API, JWT validation
 e2e-tests/              end-to-end scenario against both packaged jars
+
+Inside each module: src/main, src/test (unit tests), src/test-integration (integration tests),
+and src/test-e2e for e2e-tests.
 httpRequest/            IntelliJ HTTP Client demo requests
 SPEC.md                 specification and design decisions
 ```

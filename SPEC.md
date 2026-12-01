@@ -164,8 +164,11 @@ The RS fetches the JWKS (public keys only) lazily and caches it. When a token ar
 mini-oauth/
 ├── pom.xml                         parent: Boot 4.2.0, Java 25, plugin & processor config
 ├── authorization-server/
+│   └── src/main | src/test (unit) | src/test-integration (IT)
 ├── resource-server/
+│   └── src/main | src/test (unit) | src/test-integration (IT)
 ├── e2e-tests/                      runs both packaged jars as processes
+│   └── src/test-e2e
 ├── httpRequest/
 │   ├── http-client.env.json        demo URLs + demo credentials
 │   ├── 01-token.http
@@ -283,7 +286,7 @@ Credentials are kept in `application.yml`, overridable through environment varia
 | IT (`@SpringBootTest`) | RS | `MockWebServer` serves a test JWKS; tests sign their own tokens with test keys. Cases: valid → 200; no token → 401; expired → 401; wrong `iss` → 401; wrong `aud` → 401; signed by unknown key → 401; missing scope → 403; **new `kid` added to the JWKS after the first fetch → 200** (refresh on unknown `kid`). |
 | E2E (plain JUnit) | `e2e-tests` | Both `*-exec.jar` started with `java -jar` on free ports (`TestSocketUtils`), RS pointed at the AS via command-line properties, readiness awaited with Awaitility, process logs in `target/e2e-logs/`. Runs the §6.2 scenario, plus "no scope → 403" and "tampered token → 401", with Spring's `RestClient`. |
 
-Naming: `*Test` = unit (Surefire), `*IT` = integration (Failsafe). `mvn verify` runs all.
+Layout and naming **[O]**: unit tests in `src/test/java` (`*Test`, Surefire), integration tests in `src/test-integration/java` (`*IT`, Failsafe), e2e tests in `e2e-tests/src/test-e2e/java` (`*IT`, Failsafe). The extra folders are added as test sources by `build-helper-maven-plugin`, configured once in the parent POM with an `integration-test.directory` property (`e2e-tests` overrides it). All test folders compile into the same test classpath, so the folder separation is for readability, and the class-name suffix decides which plugin runs a test. `mvn verify` runs all.
 
 ### 6.11 IntelliJ HTTP Client files (`httpRequest/`)
 
