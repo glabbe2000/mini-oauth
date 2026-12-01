@@ -183,33 +183,37 @@ mini-oauth/
 
 ### 6.4 Authorization Server (`com.glabbe2000.minioauth.authserver`)
 
+Packages are organized **by type** **[O]**: `config`, `controller`, `dto`, `facade`, `mapper`, `model`, `repository` (in-memory key storage), `security` (Spring Authorization Server extensions), `service`. Tests mirror the package of the class they test.
+
 | Package | Class | Responsibility |
 |---------|-------|----------------|
 | `config` | `AuthorizationServerSecurityConfig` | `SecurityFilterChain` for SAS endpoints (token, JWKS, metadata). Plugs `SubjectAuthenticationValidator` into the `client_credentials` provider, chained after SAS's default scope validator. |
 | `config` | `AdminSecurityConfig` | `SecurityFilterChain` for everything else: `/admin/**` (HTTP Basic, `ROLE_ADMIN`), permit-all for Swagger UI and `/error`, deny all the rest. Stateless, CSRF disabled (non-browser API). |
 | `config` | `TokenProperties` | `@ConfigurationProperties("minioauth.token")`: `audience`. |
 | `config` | (Boot auto-config) | Registered client from `spring.security.oauth2.authorizationserver.client.*` (hashed secret, scope, grant, TTL). Admin user from `spring.security.user.*`. |
-| `key` | `RsaKeyFactory` | Generates a 2048-bit RS256 signing `RSAKey` with a random UUID `kid` (Nimbus `RSAKeyGenerator`). |
-| `key` | `SigningKeys` | Immutable snapshot: active key (with private part) + retired keys (public part only). `rotateTo()`, `publishedKeySet()`, `publishedKeyIds()`. |
-| `key` | `SigningKeyStore` | Holds the current `SigningKeys` in an `AtomicReference`; `current()`, `rotate()`. Thread-safe. |
-| `key` | `JwkConfig` | Two beans: the `JWKSource` published at `/oauth2/jwks` (public keys, active + retired), and the `JwtEncoder` used by SAS to sign (sees **only** the active private key, so no key-selection ambiguity). |
-| `token` | `SubjectParameterResolver` | Reads the `subject` request parameter; returns it as a lowercase canonical UUID or throws `invalid_request` (missing, repeated, non-canonical). |
-| `token` | `SubjectAuthenticationValidator` | SAS `client_credentials` validation hook: rejects an invalid `subject` with `400` before any token is generated. |
-| `token` | `AccessTokenClaimsCustomizer` | `OAuth2TokenCustomizer<JwtEncodingContext>`: `sub` = subject, `aud` = configured audience, `client_id` claim. |
-| `admin` | `KeyRotationController` | `POST /admin/keys/rotate` → `KeyRotationResponseDTO`. Knows only DTOs. |
-| `admin` | `KeyRotationFacade` | Calls the service and maps `KeyRotationModel` → `KeyRotationResponseDTO`. |
-| `admin` | `KeyRotationService` | Business logic: rotate and return a `KeyRotationModel` (active `kid`, published `kid`s). Knows only Models. |
-| `admin` | `KeyRotationMapper` | MapStruct `KeyRotationModel` → `KeyRotationResponseDTO`. |
+| `service` | `RsaKeyFactory` | Generates a 2048-bit RS256 signing `RSAKey` with a random UUID `kid` (Nimbus `RSAKeyGenerator`). |
+| `model` | `SigningKeys` | Immutable snapshot: active key (with private part) + retired keys (public part only). `rotateTo()`, `publishedKeySet()`, `publishedKeyIds()`. |
+| `repository` | `SigningKeyStore` | Holds the current `SigningKeys` in an `AtomicReference`; `current()`, `rotate()`. Thread-safe. |
+| `config` | `JwkConfig` | Two beans: the `JWKSource` published at `/oauth2/jwks` (public keys, active + retired), and the `JwtEncoder` used by SAS to sign (sees **only** the active private key, so no key-selection ambiguity). |
+| `security` | `SubjectParameterResolver` | Reads the `subject` request parameter; returns it as a lowercase canonical UUID or throws `invalid_request` (missing, repeated, non-canonical). |
+| `security` | `SubjectAuthenticationValidator` | SAS `client_credentials` validation hook: rejects an invalid `subject` with `400` before any token is generated. |
+| `security` | `AccessTokenClaimsCustomizer` | `OAuth2TokenCustomizer<JwtEncodingContext>`: `sub` = subject, `aud` = configured audience, `client_id` claim. |
+| `controller` | `KeyRotationController` | `POST /admin/keys/rotate` → `KeyRotationResponseDTO`. Knows only DTOs. |
+| `facade` | `KeyRotationFacade` | Calls the service and maps `KeyRotationModel` → `KeyRotationResponseDTO`. |
+| `service` | `KeyRotationService` | Business logic: rotate and return a `KeyRotationModel` (active `kid`, published `kid`s). Knows only Models. |
+| `mapper` | `KeyRotationMapper` | MapStruct `KeyRotationModel` → `KeyRotationResponseDTO`. |
+| `model` / `dto` | `KeyRotationModel` / `KeyRotationResponseDTO` | Service-layer result / REST response (`activeKeyId`, `publishedKeyIds`). |
 
 ### 6.5 Resource Server (`com.glabbe2000.minioauth.resourceserver`)
 
 | Package | Class | Responsibility |
 |---------|-------|----------------|
 | `config` | `ResourceServerSecurityConfig` | `SecurityFilterChain`: `/api/hello` requires `SCOPE_hello.read`; Swagger UI permitted; everything else authenticated; `oauth2ResourceServer().jwt()`. |
-| `hello` | `HelloController` | `GET /api/hello` → `HelloResponseDTO`. Gets the subject from the authenticated `Jwt`. Knows only DTOs. |
-| `hello` | `HelloFacade` | Calls the service with the subject and maps `HelloModel` → `HelloResponseDTO`. |
-| `hello` | `HelloService` | Builds a `HelloModel` greeting for a subject. Knows only Models. |
-| `hello` | `HelloMapper` | MapStruct `HelloModel` → `HelloResponseDTO`. |
+| `controller` | `HelloController` | `GET /api/hello` → `HelloResponseDTO`. Gets the subject from the authenticated `Jwt`. Knows only DTOs. |
+| `facade` | `HelloFacade` | Calls the service with the subject and maps `HelloModel` → `HelloResponseDTO`. |
+| `service` | `HelloService` | Builds a `HelloModel` greeting for a subject. Knows only Models. |
+| `mapper` | `HelloMapper` | MapStruct `HelloModel` → `HelloResponseDTO`. |
+| `model` / `dto` | `HelloModel` / `HelloResponseDTO` | Service-layer result / REST response (`message`). |
 
 JWT validation relies on Spring Boot properties, with no custom decoder unless the spike shows one is needed:
 
