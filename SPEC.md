@@ -69,7 +69,7 @@ These are **not** in the challenge. Each one is a deliberate choice and should b
 | D8 | **RS256**, RSA 2048-bit keys, token TTL **5 minutes** (configurable). | Asymmetric signing: the RS never holds a secret able to *create* tokens. HS256 would require sharing the signing secret with every RS. |
 | D9 | **OpenAPI / Swagger UI** (springdoc) on both apps. | Self-documenting endpoints. Limitation: springdoc only sees `@RestController`s, so the SAS filter endpoints (`/oauth2/token`, `/oauth2/jwks`) are not listed. |
 | D10 | **Controller → Facade → Service** wherever an own `@RestController` calls a Service (here: key rotation and HelloWorld). The Facade converts DTO ↔ Model with a MapStruct mapper, the Controller only knows DTOs, and the Service only knows Models. Framework-provided endpoints (SAS token/JWKS/metadata) have no own layers. | Strict boundary between the REST contract and the business model, without adding layers where we write no code. |
-| D11 | **Tests**: unit tests for services; `@SpringBootTest` ITs per module (RS ITs serve a test JWKS with OkHttp `MockWebServer`); a dedicated **`e2e-tests`** module boots both apps in one JVM and runs the full rotation scenario. | Per-module ITs cover each app's edge cases in isolation. The e2e test proves the real cross-server flow, including the unknown-`kid` JWKS refresh. |
+| D11 | **Tests**: unit tests for services; `@SpringBootTest` ITs per module (RS ITs serve a test JWKS with OkHttp `MockWebServer`); a dedicated **`e2e-tests`** module starts **both packaged jars as separate processes** (`java -jar`, free ports) and runs the full rotation scenario over real HTTP. | Per-module ITs cover each app's edge cases in isolation. The e2e test proves the real cross-server flow, including the unknown-`kid` JWKS refresh, and that the packaged jars work. *Changed during implementation:* the original plan of both apps in one JVM doesn't work cleanly. Both jars ship an `application.yml` (one hides the other), and on a shared classpath each context picks up the other app's auto-configuration (e.g. SAS's `JwtDecoder` built from a local random key could replace the RS's JWKS-based one). |
 | D12 | Ports: AS **9000**, RS **8080**. | Conventional (SAS samples use 9000). |
 | D13 | `subject` **must be a UUID**: canonical `8-4-4-4-12` hex form, accepted case-insensitively and emitted in lowercase in `sub` (RFC 9562 §4). Anything else → `400 invalid_request`. | The challenge doesn't define it. A good `sub` is an opaque, stable, unique user id. An email can change, can be reassigned and is PII readable by anyone holding the token; a name isn't unique. Enforcing a UUID makes that best practice explicit. Watch out: `java.util.UUID.fromString` is lenient (it accepts e.g. `1-1-1-1-1`), so validation must check the canonical format, not just that parsing succeeds. |
 
@@ -165,7 +165,7 @@ mini-oauth/
 ├── pom.xml                         parent: Boot 4.2.0, Java 25, plugin & processor config
 ├── authorization-server/
 ├── resource-server/
-├── e2e-tests/                      depends on both app modules (test scope)
+├── e2e-tests/                      runs both packaged jars as processes
 ├── httpRequest/
 │   ├── http-client.env.json        demo URLs + demo credentials
 │   ├── 01-token.http
@@ -176,7 +176,7 @@ mini-oauth/
 └── SPEC.md
 ```
 
-Because `e2e-tests` depends on the app modules, `spring-boot-maven-plugin` must use `<classifier>exec</classifier>` for repackaging. That keeps the plain jar usable as a dependency.
+`spring-boot-maven-plugin` repackages with `<classifier>exec</classifier>`: the executable jar is `*-exec.jar`, and the plain jar stays a normal dependency. `e2e-tests` declares both app modules as test dependencies with all transitive dependencies excluded. That's only so the reactor packages them first; their classes aren't used. Failsafe passes the jar paths as system properties.
 
 ### 6.4 Authorization Server (`com.glabbe2000.minioauth.authserver`)
 
@@ -259,7 +259,7 @@ Token response (RFC 6749 §5.1, produced by SAS):
 | Token request, wrong/missing client credentials | 401 | `{"error":"invalid_client"}` |
 | Token request, missing, blank or non-UUID `subject` | 400 | `{"error":"invalid_request"}` (where it's raised: ⚠ OPEN, O2) |
 | Token request, scope not allowed for client | 400 | `{"error":"invalid_scope"}` |
-| Hello, no token | 401 | `WWW-Authenticate: Bearer` |
+| Hello, no token | 401 | `WWW-Authenticate: Bearer resource_metadata="…/.well-known/oauth-protected-resource"` (Spring Security 7 adds the RFC 9728 metadata pointer) |
 | Hello, bad signature / unknown key / expired / wrong `iss` / wrong `aud` | 401 | `WWW-Authenticate: Bearer error="invalid_token"` |
 | Hello, valid token without `hello.read` | 403 | `WWW-Authenticate: Bearer error="insufficient_scope"` |
 | Rotate, no or wrong admin credentials (including OAuth client credentials) | 401 | |
@@ -281,14 +281,14 @@ Credentials are kept in `application.yml`, overridable through environment varia
 | Unit | RS | `HelloService`: greeting content. |
 | IT (`@SpringBootTest`) | AS | Token issued with valid client → decodes with JWKS key, claims as in §6.7. Bad client creds → 401. Missing or non-UUID subject → 400. JWKS contains only public keys. Rotate as admin → 200 and JWKS has 2 keys; new token has new `kid`. Rotate anonymously or with client creds → 401. |
 | IT (`@SpringBootTest`) | RS | `MockWebServer` serves a test JWKS; tests sign their own tokens with test keys. Cases: valid → 200; no token → 401; expired → 401; wrong `iss` → 401; wrong `aud` → 401; signed by unknown key → 401; missing scope → 403; **new `kid` added to the JWKS after the first fetch → 200** (refresh on unknown `kid`). |
-| E2E (`@SpringBootTest`) | `e2e-tests` | RS booted by `@SpringBootTest` on a random port; AS booted in the same JVM via `SpringApplicationBuilder` on a free port (`TestSocketUtils`); RS pointed at it via `@DynamicPropertySource`. Runs the §6.2 scenario end-to-end. |
+| E2E (plain JUnit) | `e2e-tests` | Both `*-exec.jar` started with `java -jar` on free ports (`TestSocketUtils`), RS pointed at the AS via command-line properties, readiness awaited with Awaitility, process logs in `target/e2e-logs/`. Runs the §6.2 scenario, plus "no scope → 403" and "tampered token → 401", with Spring's `RestClient`. |
 
 Naming: `*Test` = unit (Surefire), `*IT` = integration (Failsafe). `mvn verify` runs all.
 
 ### 6.11 IntelliJ HTTP Client files (`httpRequest/`)
 
 - `http-client.env.json`: `dev` environment (URLs, demo credentials).
-- `01-token.http`: valid token request; without scope; wrong secret; missing subject; non-UUID subject.
+- `01-token.http`: valid token request; without scope; wrong secret; missing subject; non-UUID subject; scope not allowed.
 - `02-hello.http`: with the stored token; without a token; with a tampered token; with a token lacking the scope (403).
 - `03-jwks.http`: view the JWKS and AS metadata.
 - `04-key-rotation-scenario.http`: the §6.2 scenario, chained with response-handler scripts (`client.global.set(...)`, `client.test(...)`) so it can run top to bottom.
@@ -313,7 +313,7 @@ Naming: `*Test` = unit (Surefire), `*IT` = integration (Failsafe). `mvn verify` 
 | O1 | ✅ **Resolved**: can `OAuth2TokenCustomizer` read the extra `subject` form parameter? | Yes. `OAuth2ClientCredentialsAuthenticationConverter` puts every parameter except `grant_type`/`scope` into the grant's `getAdditionalParameters()` (a `String`, or `String[]` if repeated). | Spike + `AuthorizationServerIT`. |
 | O2 | ✅ **Resolved**: where to reject an invalid `subject`. | SAS has a dedicated hook: `OAuth2ClientCredentialsAuthenticationProvider.setAuthenticationValidator(...)`. We chain ours after `DEFAULT_SCOPE_VALIDATOR`. It runs after client authentication (bad client → 401 first) and before token generation. | Spike + `AuthorizationServerIT`. |
 | O3 | ✅ **Resolved**: multiple keys vs. unambiguous signing key. | Better than the planned customizer: SAS uses a `JwtEncoder` bean when present, so the encoder's key source returns only the active private key, while the published `JWKSource` returns public keys. | Spike + `AuthorizationServerIT`. |
-| O4 | Does the RS's default JWKS source (Spring Security 7) re-fetch on an unknown `kid`, and with what cooldown/cache TTL? | Rely on the default if it does; otherwise configure the Nimbus `JWKSourceBuilder` explicitly. | RS IT "new kid after first fetch" (build step 8). |
+| O4 | ✅ **Resolved**: does the RS's default JWKS source re-fetch on an unknown `kid`? | Yes, with no configuration needed. `NimbusJwtDecoder.withJwkSetUri` builds a Nimbus `JWKSourceBuilder` source (cached, 5 min by default) that re-fetches once when no key matches. Caveat: Spring calls `.rateLimited(false)`, so every unknown `kid` triggers a fetch (documented in the README as a limitation). | `ResourceServerIT.keyPublishedAfterFirstFetchIsPickedUpOnUnknownKid` (asserts exactly one extra fetch) + e2e. |
 | O5 | ✅ **Resolved**: Maven `groupId` and base package. | `com.glabbe2000.minioauth` → `….authserver`, `….resourceserver`, `….e2e`. | Confirmed by owner. |
 | O6 | ✅ **Resolved**: retention of old keys after rotation. | Keep all keys until restart (in memory, demo only). | Confirmed by owner. |
 | O7 | ✅ **Resolved**: HelloWorld response body (not specified by the challenge). | `{"message":"Hello, <subject>!"}` | Confirmed by owner. |
@@ -326,7 +326,7 @@ Naming: `*Test` = unit (Surefire), `*IT` = integration (Failsafe). `mvn verify` 
 
 Each step ends with `mvn verify` green and a commit.
 
-> Progress: ✅ steps 1–6 done (AS complete: 20 unit tests + 8 ITs green, also smoke-tested over HTTP with curl).
+> Progress: ✅ steps 1–12 done: 21 unit tests + 19 ITs + 3 e2e tests green (`mvnw verify`), both servers smoke-tested over HTTP with curl (token, hello, rotation, Swagger UI, metadata). The `httpRequest/` files were written but not executed (no IntelliJ HTTP Client CLI here); their requests mirror the curl checks and the tests. Step 13 (final review) is pending owner review.
 
 1. **Scaffold**: parent POM (Boot 4.2.0 parent, Java 25, Lombok + MapStruct processor paths, Surefire/Failsafe), `.gitignore`, empty modules `authorization-server`, `resource-server`, `e2e-tests` with their `@SpringBootApplication` classes, ports 9000/8080.
 2. **Spike (AS)**: minimal SAS with one client, the `subject` → `sub` customizer and two keys in the `JWKSource`. Close **O1, O2, O3, O9**. Update this SPEC with the outcome. If O1 fails, switch to the D2 fallback before going further.
@@ -336,7 +336,7 @@ Each step ends with `mvn verify` green and a commit.
 6. **AS ITs**: token, JWKS, rotation, error cases (§6.10). Close **O8**.
 7. **RS**: security config (properties from §6.5, scope rule), `HelloService`, `HelloFacade`, `HelloController`, DTO/Model/mapper + service unit test.
 8. **RS ITs** with `MockWebServer` (§6.10). Close **O4**.
-9. **E2E module**: both apps in one JVM, full rotation scenario (§6.2).
+9. **E2E module**: both packaged jars as separate processes, full rotation scenario (§6.2).
 10. **OpenAPI**: springdoc on both apps, Swagger UI permitted in security configs, bearer auth scheme on the RS.
 11. **`httpRequest/`** files (§6.11). Manually run the whole scenario against both apps started from IntelliJ.
 12. **README** (§6.12).

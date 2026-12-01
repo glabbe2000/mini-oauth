@@ -1,0 +1,16 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: resource-server
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          # Where the public keys are fetched (lazily, then cached; re-fetched on an unknown "kid").
+          # Set explicitly so the RS doesn't need the AS to be up at startup for metadata discovery.
+          jwk-set-uri: http://localhost:9000/oauth2/jwks
+          # Only used to validate the "iss" claim, since jwk-set-uri is set.
+          issuer-uri: http://localhost:9000
+          audiences: hello-api

@@ -1,0 +1,73 @@
+# Token requests to the Authorization Server (select the "dev" environment).
+# The client authenticates with HTTP Basic (client_secret_basic); "subject" says who the token is about.
+
+### Valid request: token for the subject, with scope hello.read
+POST {{authUrl}}/oauth2/token
+Authorization: Basic {{clientId}} {{clientSecret}}
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=client_credentials&scope=hello.read&subject={{subject}}
+
+> {%
+    client.test("Token issued", () => {
+        client.assert(response.status === 200, "Expected 200, got " + response.status);
+        client.assert(response.body.token_type === "Bearer", "Expected a Bearer token");
+    });
+    client.global.set("accessToken", response.body.access_token);
+%}
+
+### Valid request without scope: the token is valid but the Resource Server will answer 403
+POST {{authUrl}}/oauth2/token
+Authorization: Basic {{clientId}} {{clientSecret}}
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=client_credentials&subject={{subject}}
+
+> {%
+    client.test("Token issued without scope", () => client.assert(response.status === 200, "Expected 200, got " + response.status));
+    client.global.set("tokenWithoutScope", response.body.access_token);
+%}
+
+### Wrong client secret -> 401 invalid_client
+POST {{authUrl}}/oauth2/token
+Authorization: Basic {{clientId}} wrong-secret
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=client_credentials&scope=hello.read&subject={{subject}}
+
+> {%
+    client.test("Rejected", () => client.assert(response.status === 401, "Expected 401, got " + response.status));
+%}
+
+### Missing subject -> 400 invalid_request
+POST {{authUrl}}/oauth2/token
+Authorization: Basic {{clientId}} {{clientSecret}}
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=client_credentials&scope=hello.read
+
+> {%
+    client.test("Rejected", () => client.assert(response.status === 400, "Expected 400, got " + response.status));
+%}
+
+### Subject is not a UUID -> 400 invalid_request
+POST {{authUrl}}/oauth2/token
+Authorization: Basic {{clientId}} {{clientSecret}}
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=client_credentials&scope=hello.read&subject=alice
+
+> {%
+    client.test("Rejected", () => client.assert(response.status === 400, "Expected 400, got " + response.status));
+%}
+
+### Scope not allowed for this client -> 400 invalid_scope
+POST {{authUrl}}/oauth2/token
+Authorization: Basic {{clientId}} {{clientSecret}}
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=client_credentials&scope=admin&subject={{subject}}
+
+> {%
+    client.test("Rejected", () => client.assert(response.status === 400, "Expected 400, got " + response.status));
+%}

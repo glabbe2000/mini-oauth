@@ -1,0 +1,10 @@
+# Public discovery endpoints (no authentication needed).
+
+### Public keys of the Authorization Server (JWK Set): public parts only, one entry per published "kid"
+GET {{authUrl}}/oauth2/jwks
+
+### Authorization Server metadata (RFC 8414): issuer, token endpoint, jwks_uri, supported auth methods...
+GET {{authUrl}}/.well-known/oauth-authorization-server
+
+### Resource Server metadata (RFC 9728), published by Spring Security 7
+GET {{resourceUrl}}/.well-known/oauth-protected-resource

@@ -1,5 +1,6 @@
 package com.glabbe2000.minioauth.authserver.key;
 
+import com.glabbe2000.minioauth.authserver.token.SubjectParameterResolver;
 import com.nimbusds.jose.jwk.JWK;
 import com.nimbusds.jose.jwk.JWKSet;
 import com.nimbusds.jose.jwk.RSAKey;

@@ -1,0 +1,35 @@
+# Calls to the Resource Server. Run 01-token.http first: it stores {{accessToken}} and {{tokenWithoutScope}}.
+
+### Valid token with scope hello.read -> 200
+GET {{resourceUrl}}/api/hello
+Authorization: Bearer {{accessToken}}
+
+> {%
+    client.test("Greeted", () => {
+        client.assert(response.status === 200, "Expected 200, got " + response.status);
+        client.assert(response.body.message.includes("Hello, "), "Unexpected body");
+    });
+%}
+
+### No token -> 401 (WWW-Authenticate: Bearer ...)
+GET {{resourceUrl}}/api/hello
+
+> {%
+    client.test("Unauthenticated", () => client.assert(response.status === 401, "Expected 401, got " + response.status));
+%}
+
+### Tampered token (signature no longer matches) -> 401 invalid_token
+GET {{resourceUrl}}/api/hello
+Authorization: Bearer {{accessToken}}tampered
+
+> {%
+    client.test("Invalid token", () => client.assert(response.status === 401, "Expected 401, got " + response.status));
+%}
+
+### Valid token without the hello.read scope -> 403 insufficient_scope
+GET {{resourceUrl}}/api/hello
+Authorization: Bearer {{tokenWithoutScope}}
+
+> {%
+    client.test("Forbidden", () => client.assert(response.status === 403, "Expected 403, got " + response.status));
+%}

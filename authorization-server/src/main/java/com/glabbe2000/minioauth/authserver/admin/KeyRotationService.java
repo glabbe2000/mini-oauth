@@ -16,7 +16,7 @@ public class KeyRotationService {
     public KeyRotationModel rotate() {
         SigningKeys keys = keyStore.rotate();
         String activeKeyId = keys.getActiveKey().getKeyID();
-        log.info("Signing key rotated, active kid={}, published kids={}", activeKeyId, keys.publishedKeyIds());
+        //log.info("Signing key rotated, active kid={}, published kids={}", activeKeyId, keys.publishedKeyIds());
         return new KeyRotationModel(activeKeyId, keys.publishedKeyIds());
     }
 }

@@ -12,19 +12,38 @@
 
     <artifactId>e2e-tests</artifactId>
     <name>e2e-tests</name>
-    <description>Boots both servers in one JVM and runs the end-to-end key-rotation scenario</description>
+    <description>Starts both packaged servers as separate processes and runs the end-to-end key-rotation scenario</description>
+
+    <properties>
+        <auth-server.jar>${project.basedir}/../authorization-server/target/authorization-server-${project.version}-exec.jar</auth-server.jar>
+        <resource-server.jar>${project.basedir}/../resource-server/target/resource-server-${project.version}-exec.jar</resource-server.jar>
+    </properties>
 
     <dependencies>
+        <!-- Only here so the reactor builds (and packages) both servers before this module; their classes are not used. -->
         <dependency>
             <groupId>com.glabbe2000.minioauth</groupId>
             <artifactId>authorization-server</artifactId>
             <scope>test</scope>
+            <exclusions>
+                <exclusion>
+                    <groupId>*</groupId>
+                    <artifactId>*</artifactId>
+                </exclusion>
+            </exclusions>
         </dependency>
         <dependency>
             <groupId>com.glabbe2000.minioauth</groupId>
             <artifactId>resource-server</artifactId>
             <scope>test</scope>
+            <exclusions>
+                <exclusion>
+                    <groupId>*</groupId>
+                    <artifactId>*</artifactId>
+                </exclusion>
+            </exclusions>
         </dependency>
+
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-test</artifactId>
@@ -36,9 +55,30 @@
             <scope>test</scope>
         </dependency>
         <dependency>
+            <groupId>org.awaitility</groupId>
+            <artifactId>awaitility</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
             <groupId>org.projectlombok</groupId>
             <artifactId>lombok</artifactId>
             <optional>true</optional>
         </dependency>
     </dependencies>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-failsafe-plugin</artifactId>
+                <configuration>
+                    <systemPropertyVariables>
+                        <e2e.authServerJar>${auth-server.jar}</e2e.authServerJar>
+                        <e2e.resourceServerJar>${resource-server.jar}</e2e.resourceServerJar>
+                        <e2e.logDirectory>${project.build.directory}/e2e-logs</e2e.logDirectory>
+                    </systemPropertyVariables>
+                </configuration>
+            </plugin>
+        </plugins>
+    </build>
 </project>

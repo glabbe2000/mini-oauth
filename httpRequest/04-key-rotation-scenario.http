@@ -1,0 +1,80 @@
+# Key-rotation demo (SPEC §6.2). Run the whole file top to bottom ("Run All Requests in File").
+# Shows that the Resource Server accepts both the token signed BEFORE and the token signed AFTER the rotation.
+
+### 1. Token A, signed with the current key
+POST {{authUrl}}/oauth2/token
+Authorization: Basic {{clientId}} {{clientSecret}}
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=client_credentials&scope=hello.read&subject={{subject}}
+
+> {%
+    client.test("Token A issued", () => client.assert(response.status === 200, "Expected 200, got " + response.status));
+    client.global.set("tokenA", response.body.access_token);
+%}
+
+### 2. Token A is accepted (the Resource Server fetches and caches the JWKS)
+GET {{resourceUrl}}/api/hello
+Authorization: Bearer {{tokenA}}
+
+> {%
+    client.test("Token A accepted", () => client.assert(response.status === 200, "Expected 200, got " + response.status));
+%}
+
+### 3. Operator rotates the signing key (admin credentials, not the OAuth client's)
+POST {{authUrl}}/admin/keys/rotate
+Authorization: Basic {{adminUser}} {{adminPassword}}
+
+> {%
+    client.test("Key rotated", () => {
+        client.assert(response.status === 200, "Expected 200, got " + response.status);
+        client.assert(response.body.publishedKeyIds.length >= 2, "Old key should still be published");
+    });
+    client.global.set("newKeyId", response.body.activeKeyId);
+%}
+
+### 4. The JWKS now publishes the new key AND the old one (public parts only)
+GET {{authUrl}}/oauth2/jwks
+
+> {%
+    client.test("New key published first", () => {
+        client.assert(response.body.keys[0].kid === client.global.get("newKeyId"), "New key should be first");
+        client.assert(response.body.keys.length >= 2, "Old key should still be published");
+    });
+%}
+
+### 5. Token B, signed with the new key (its header "kid" is the new key id)
+POST {{authUrl}}/oauth2/token
+Authorization: Basic {{clientId}} {{clientSecret}}
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=client_credentials&scope=hello.read&subject={{subject}}
+
+> {%
+    client.test("Token B issued", () => client.assert(response.status === 200, "Expected 200, got " + response.status));
+    client.global.set("tokenB", response.body.access_token);
+%}
+
+### 6. Token B is accepted: unknown "kid" in its cache, so the Resource Server re-fetches the JWKS
+GET {{resourceUrl}}/api/hello
+Authorization: Bearer {{tokenB}}
+
+> {%
+    client.test("Token B accepted", () => client.assert(response.status === 200, "Expected 200, got " + response.status));
+%}
+
+### 7. Token A is still accepted: the old public key is still published
+GET {{resourceUrl}}/api/hello
+Authorization: Bearer {{tokenA}}
+
+> {%
+    client.test("Token A still accepted", () => client.assert(response.status === 200, "Expected 200, got " + response.status));
+%}
+
+### 8. The OAuth client cannot rotate keys -> 401
+POST {{authUrl}}/admin/keys/rotate
+Authorization: Basic {{clientId}} {{clientSecret}}
+
+> {%
+    client.test("Client cannot rotate", () => client.assert(response.status === 401, "Expected 401, got " + response.status));
+%}
