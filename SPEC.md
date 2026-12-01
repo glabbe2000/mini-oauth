@@ -60,10 +60,10 @@ These are **not** in the challenge. Each one is a deliberate choice and should b
 | # | Decision | Rationale |
 |---|----------|-----------|
 | D1 | **Maven multi-module**: `authorization-server`, `resource-server`, `e2e-tests`. | Two separately runnable apps show that the RS only knows the AS's *public* keys, fetched over HTTP. |
-| D2 | AS built on **Spring Authorization Server** (part of Spring Security 7) with the standard `client_credentials` grant, plus an `OAuth2TokenCustomizer` that copies the `subject` request parameter into the `sub` claim. **Fallback:** a custom `POST /oauth2/token` controller signing via Spring's `JwtEncoder`, if the spike (build step 2) fails. | Maximum reuse of standard, battle-tested code. Keeps the standard token endpoint and client authentication while honouring "subject as a parameter". Known semantic stretch: `client_credentials` normally means "token for the client itself". Here it means "a trusted client asks for a token about `subject`". Document this. |
+| D2 | AS built on **Spring Authorization Server** (part of Spring Security 7) with the standard `client_credentials` grant, plus an `OAuth2TokenCustomizer` that copies the `subject` request parameter into the `sub` claim. ✅ Confirmed by the spike (build step 2), so the custom-endpoint fallback isn't needed. | Maximum reuse of standard, battle-tested code. Keeps the standard token endpoint and client authentication while honouring "subject as a parameter". Known semantic stretch: `client_credentials` normally means "token for the client itself". Here it means "a trusted client asks for a token about `subject`". Document this. |
 | D3 | The token endpoint **requires client authentication** (`client_secret_basic` = HTTP Basic `client_id:client_secret`). One client is registered in `application.yml` with a **BCrypt-hashed** secret. | The challenge leaves the endpoint open, so anyone could mint a token for anyone. The token endpoint authenticates *clients*, not users. User + password at the token endpoint would be the *Resource Owner Password Credentials* grant, which RFC 9700 (OAuth 2.0 Security BCP) says **MUST NOT** be used and OAuth 2.1 removes. |
-| D4 | **Key rotation simulation**: RSA keys live in memory on the AS, each with a unique `kid`. `POST /admin/keys/rotate` generates a new **active signing key**. Previous keys **stay published** in the JWKS so tokens they signed remain valid. The RS re-fetches the JWKS when it meets an unknown `kid`. | Shows real-world rotation (publish new key, keep old key for verification) without a full lifecycle (scheduling, retirement, persistence). |
-| D5 | `/admin/**` is protected by **separate admin credentials** (HTTP Basic, an in-memory user from config with a hashed password, `ROLE_ADMIN`), distinct from the OAuth client. | Rotating keys is an operator action, not something an OAuth client should be able to trigger. |
+| D4 | **Key rotation simulation**: RSA keys live in memory on the AS, each with a unique `kid`. `POST /admin/keys/rotate` generates a new **active signing key**. The previous key's **private part is discarded** and only its **public part stays published** in the JWKS, so tokens it signed remain verifiable but nothing new can be signed with it. The RS re-fetches the JWKS when it meets an unknown `kid`. | Shows real-world rotation (publish new key, keep old key for verification only) without a full lifecycle (scheduling, retirement, persistence). |
+| D5 | `/admin/**` is protected by **separate admin credentials** (HTTP Basic, `ROLE_ADMIN`), distinct from the OAuth client. The user comes from Boot's standard `spring.security.user.*` properties with a `{bcrypt}` password, so there's no own code. | Rotating keys is an operator action, not something an OAuth client should be able to trigger. |
 | D6 | HelloWorld requires scope **`hello.read`**. | Shows the difference between authentication and authorization: no or invalid token → **401**; valid token without the scope → **403**. |
 | D7 | Tokens carry **`aud` = `hello-api`** (the RS's identifier). The RS validates signature, `iss`, `aud`, `exp`/`nbf`. | Without audience validation, a token minted for another API would be accepted. Claims follow RFC 9068 (JWT profile for access tokens): `iss`, `sub`, `aud`, `exp`, `iat`, `jti`, `client_id`, `scope`. |
 | D8 | **RS256**, RSA 2048-bit keys, token TTL **5 minutes** (configurable). | Asymmetric signing: the RS never holds a secret able to *create* tokens. HS256 would require sharing the signing secret with every RS. |
@@ -182,15 +182,17 @@ Because `e2e-tests` depends on the app modules, `spring-boot-maven-plugin` must 
 
 | Package | Class | Responsibility |
 |---------|-------|----------------|
-| `config` | `AuthorizationServerSecurityConfig` | `SecurityFilterChain` for SAS endpoints (token, JWKS, metadata). |
-| `config` | `AdminSecurityConfig` | `SecurityFilterChain` for `/admin/**` (HTTP Basic, `ROLE_ADMIN`) and permit-all for Swagger UI. In-memory admin `UserDetailsService` from properties. |
-| `config` | `AdminProperties`, `TokenProperties` | `@ConfigurationProperties` (admin user; token `audience`, `ttl`). |
-| `config` | (Boot auto-config) | Registered client from `spring.security.oauth2.authorizationserver.client.*` properties if it fits our needs (verify in spike), otherwise a small `RegisteredClientRepository` bean. |
-| `key` | `SigningKeyStore` | Holds the in-memory RSA keys and the active `kid`. Thread-safe (immutable snapshot swapped atomically). Exposes `activeKeyId()`, `publicJwkSet()`, `rotate()`. |
-| `key` | `RsaKeyFactory` | Generates a 2048-bit `RSAKey` with a random UUID `kid` (Nimbus `RSAKeyGenerator`). |
-| `key` | `JwkSourceConfig` | `JWKSource<SecurityContext>` bean backed by `SigningKeyStore`, used by SAS for signing *and* for `/oauth2/jwks`. |
-| `token` | `SubjectValidator` | Checks that `subject` is a canonical UUID and normalizes it to lowercase (D13). Where it's invoked depends on O2. |
-| `token` | `SubjectTokenCustomizer` | `OAuth2TokenCustomizer<JwtEncodingContext>`: sets header `kid` = active key; `sub` = validated `subject` request param; `aud` = configured audience; `client_id` claim. |
+| `config` | `AuthorizationServerSecurityConfig` | `SecurityFilterChain` for SAS endpoints (token, JWKS, metadata). Plugs `SubjectAuthenticationValidator` into the `client_credentials` provider, chained after SAS's default scope validator. |
+| `config` | `AdminSecurityConfig` | `SecurityFilterChain` for everything else: `/admin/**` (HTTP Basic, `ROLE_ADMIN`), permit-all for Swagger UI and `/error`, deny all the rest. Stateless, CSRF disabled (non-browser API). |
+| `config` | `TokenProperties` | `@ConfigurationProperties("minioauth.token")`: `audience`. |
+| `config` | (Boot auto-config) | Registered client from `spring.security.oauth2.authorizationserver.client.*` (hashed secret, scope, grant, TTL). Admin user from `spring.security.user.*`. |
+| `key` | `RsaKeyFactory` | Generates a 2048-bit RS256 signing `RSAKey` with a random UUID `kid` (Nimbus `RSAKeyGenerator`). |
+| `key` | `SigningKeys` | Immutable snapshot: active key (with private part) + retired keys (public part only). `rotateTo()`, `publishedKeySet()`, `publishedKeyIds()`. |
+| `key` | `SigningKeyStore` | Holds the current `SigningKeys` in an `AtomicReference`; `current()`, `rotate()`. Thread-safe. |
+| `key` | `JwkConfig` | Two beans: the `JWKSource` published at `/oauth2/jwks` (public keys, active + retired), and the `JwtEncoder` used by SAS to sign (sees **only** the active private key, so no key-selection ambiguity). |
+| `token` | `SubjectParameterResolver` | Reads the `subject` request parameter; returns it as a lowercase canonical UUID or throws `invalid_request` (missing, repeated, non-canonical). |
+| `token` | `SubjectAuthenticationValidator` | SAS `client_credentials` validation hook: rejects an invalid `subject` with `400` before any token is generated. |
+| `token` | `AccessTokenClaimsCustomizer` | `OAuth2TokenCustomizer<JwtEncodingContext>`: `sub` = subject, `aud` = configured audience, `client_id` claim. |
 | `admin` | `KeyRotationController` | `POST /admin/keys/rotate` → `KeyRotationResponseDTO`. Knows only DTOs. |
 | `admin` | `KeyRotationFacade` | Calls the service and maps `KeyRotationModel` → `KeyRotationResponseDTO`. |
 | `admin` | `KeyRotationService` | Business logic: rotate and return a `KeyRotationModel` (active `kid`, published `kid`s). Knows only Models. |
@@ -275,7 +277,7 @@ Credentials are kept in `application.yml`, overridable through environment varia
 
 | Level | Where | What |
 |-------|-------|------|
-| Unit | AS | `SigningKeyStore` / `KeyRotationService`: initial key, rotation changes active `kid`, old keys kept, published set contains public parts only (no private exponent). `SubjectValidator`: accepts canonical UUIDs (any case, normalized to lowercase); rejects null, blank, non-UUID, and lenient forms like `1-1-1-1-1`. `SubjectTokenCustomizer`: sets `sub`, `aud`, `kid`, `client_id`. `RsaKeyFactory`: key size, unique `kid`. |
+| Unit | AS | `SigningKeyStore` / `KeyRotationService`: initial key, rotation changes active `kid`, old keys kept, published set contains public parts only (no private exponent). `SubjectParameterResolver`: accepts canonical UUIDs (any case, normalized to lowercase); rejects missing, repeated, blank, non-UUID, and lenient forms like `1-1-1-1-1`. `AccessTokenClaimsCustomizer`: sets `sub`, `aud`, `client_id`. `RsaKeyFactory`: key size, use, alg, unique `kid`. |
 | Unit | RS | `HelloService`: greeting content. |
 | IT (`@SpringBootTest`) | AS | Token issued with valid client → decodes with JWKS key, claims as in §6.7. Bad client creds → 401. Missing or non-UUID subject → 400. JWKS contains only public keys. Rotate as admin → 200 and JWKS has 2 keys; new token has new `kid`. Rotate anonymously or with client creds → 401. |
 | IT (`@SpringBootTest`) | RS | `MockWebServer` serves a test JWKS; tests sign their own tokens with test keys. Cases: valid → 200; no token → 401; expired → 401; wrong `iss` → 401; wrong `aud` → 401; signed by unknown key → 401; missing scope → 403; **new `kid` added to the JWKS after the first fetch → 200** (refresh on unknown `kid`). |
@@ -308,21 +310,23 @@ Naming: `*Test` = unit (Surefire), `*IT` = integration (Failsafe). `mvn verify` 
 
 | # | Item | Proposal | How it gets closed |
 |---|------|----------|--------------------|
-| O1 | Can `OAuth2TokenCustomizer` read the extra `subject` form parameter? (expected via the client-credentials authentication token's additional parameters) | Use it if available. | Spike, build step 2. If impossible, fallback D2 (custom endpoint). |
-| O2 | Where to reject an invalid `subject` with `400 invalid_request`: throw `OAuth2AuthenticationException` from the customizer, or wrap the client-credentials `AuthenticationConverter`. (Format resolved: canonical UUID, see D13.) | Prefer the converter (fails before any token work). | Spike, build step 2. |
-| O3 | Multiple keys in the `JWKSource`: the encoder must pick the active key unambiguously. | Customizer sets the `kid` header to the active key. | Spike, build step 2. |
+| O1 | ✅ **Resolved**: can `OAuth2TokenCustomizer` read the extra `subject` form parameter? | Yes. `OAuth2ClientCredentialsAuthenticationConverter` puts every parameter except `grant_type`/`scope` into the grant's `getAdditionalParameters()` (a `String`, or `String[]` if repeated). | Spike + `AuthorizationServerIT`. |
+| O2 | ✅ **Resolved**: where to reject an invalid `subject`. | SAS has a dedicated hook: `OAuth2ClientCredentialsAuthenticationProvider.setAuthenticationValidator(...)`. We chain ours after `DEFAULT_SCOPE_VALIDATOR`. It runs after client authentication (bad client → 401 first) and before token generation. | Spike + `AuthorizationServerIT`. |
+| O3 | ✅ **Resolved**: multiple keys vs. unambiguous signing key. | Better than the planned customizer: SAS uses a `JwtEncoder` bean when present, so the encoder's key source returns only the active private key, while the published `JWKSource` returns public keys. | Spike + `AuthorizationServerIT`. |
 | O4 | Does the RS's default JWKS source (Spring Security 7) re-fetch on an unknown `kid`, and with what cooldown/cache TTL? | Rely on the default if it does; otherwise configure the Nimbus `JWKSourceBuilder` explicitly. | RS IT "new kid after first fetch" (build step 8). |
 | O5 | ✅ **Resolved**: Maven `groupId` and base package. | `com.glabbe2000.minioauth` → `….authserver`, `….resourceserver`, `….e2e`. | Confirmed by owner. |
 | O6 | ✅ **Resolved**: retention of old keys after rotation. | Keep all keys until restart (in memory, demo only). | Confirmed by owner. |
 | O7 | ✅ **Resolved**: HelloWorld response body (not specified by the challenge). | `{"message":"Hello, <subject>!"}` | Confirmed by owner. |
-| O8 | Default scope when the token request omits `scope`. | Expected: no scope → token valid but RS returns 403 (good demo of 401 vs 403). | Verify SAS behaviour in build step 6. |
-| O9 | Can Boot's `spring.security.oauth2.authorizationserver.client.*` properties cover the client registration (hashed secret, scope, TTL)? | Use the properties if yes, otherwise a `RegisteredClientRepository` bean. | Spike, build step 2. |
+| O8 | ✅ **Resolved**: default scope when the token request omits `scope`. | The token has no `scope` claim (the SAS provider only grants requested scopes), so the RS will return 403. | `AuthorizationServerIT.tokenWithoutRequestedScopeHasNoScope`. |
+| O9 | ✅ **Resolved**: can Boot's `spring.security.oauth2.authorizationserver.client.*` properties cover the client registration? | Yes (hashed secret, auth method, grant, scope, TTL). The `RegisteredClientRepository` auto-config is independent of Boot's default SAS filter chain, so it still applies with our own chains. | Spike + `AuthorizationServerIT`. |
 
 ---
 
 ## 8. Build steps (in order)
 
 Each step ends with `mvn verify` green and a commit.
+
+> Progress: ✅ steps 1–6 done (AS complete: 20 unit tests + 8 ITs green, also smoke-tested over HTTP with curl).
 
 1. **Scaffold**: parent POM (Boot 4.2.0 parent, Java 25, Lombok + MapStruct processor paths, Surefire/Failsafe), `.gitignore`, empty modules `authorization-server`, `resource-server`, `e2e-tests` with their `@SpringBootApplication` classes, ports 9000/8080.
 2. **Spike (AS)**: minimal SAS with one client, the `subject` → `sub` customizer and two keys in the `JWKSource`. Close **O1, O2, O3, O9**. Update this SPEC with the outcome. If O1 fails, switch to the D2 fallback before going further.

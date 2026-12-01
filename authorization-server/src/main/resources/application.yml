@@ -1,0 +1,31 @@
+server:
+  port: 9000
+
+spring:
+  application:
+    name: authorization-server
+  security:
+    # Admin user for /admin/** (key rotation). Demo password: changemeplease-admin
+    # Override with env vars SPRING_SECURITY_USER_NAME / SPRING_SECURITY_USER_PASSWORD.
+    user:
+      name: admin
+      password: "{bcrypt}$2a$10$6NZjSAY/9lZuMgjekIvF6eSlJD3PylWePgRH4aJ2qu.MIdEMW2I6S"
+      roles: ADMIN
+    oauth2:
+      authorizationserver:
+        issuer: http://localhost:9000
+        client:
+          demo-client:
+            registration:
+              client-id: demo-client
+              # Demo secret: changemeplease
+              client-secret: "{bcrypt}$2a$10$qUCMCIl8.Baq9J6VU1VkOO2iScXYsa2Vo723mwO/NDmhgdx/FeA4."
+              client-authentication-methods: client_secret_basic
+              authorization-grant-types: client_credentials
+              scopes: hello.read
+            token:
+              access-token-time-to-live: 5m
+
+minioauth:
+  token:
+    audience: hello-api

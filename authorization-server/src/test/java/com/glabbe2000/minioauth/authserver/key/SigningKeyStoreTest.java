@@ -1,0 +1,44 @@
+package com.glabbe2000.minioauth.authserver.key;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.nimbusds.jose.jwk.JWK;
+import com.nimbusds.jose.jwk.RSAKey;
+import org.junit.jupiter.api.Test;
+
+class SigningKeyStoreTest {
+
+    private final SigningKeyStore keyStore = new SigningKeyStore(new RsaKeyFactory());
+
+    @Test
+    void startsWithOneActivePrivateKeyPublishedAsPublicKey() {
+        SigningKeys keys = keyStore.current();
+
+        assertThat(keys.getActiveKey().isPrivate()).isTrue();
+        assertThat(keys.publishedKeyIds()).containsExactly(keys.getActiveKey().getKeyID());
+        assertThat(keys.publishedKeySet().getKeys()).noneMatch(JWK::isPrivate);
+    }
+
+    @Test
+    void rotationActivatesNewKeyAndKeepsOnlyPublicPartOfOldKey() {
+        RSAKey oldKey = keyStore.current().getActiveKey();
+
+        SigningKeys rotated = keyStore.rotate();
+
+        assertThat(rotated.getActiveKey().getKeyID()).isNotEqualTo(oldKey.getKeyID());
+        assertThat(rotated.getActiveKey().isPrivate()).isTrue();
+        assertThat(rotated.getRetiredPublicKeys()).extracting(JWK::getKeyID).containsExactly(oldKey.getKeyID());
+        assertThat(rotated.getRetiredPublicKeys()).noneMatch(JWK::isPrivate);
+        assertThat(keyStore.current()).isSameAs(rotated);
+    }
+
+    @Test
+    void publishesNewestKeyFirstAfterSeveralRotations() {
+        String first = keyStore.current().getActiveKey().getKeyID();
+        String second = keyStore.rotate().getActiveKey().getKeyID();
+        String third = keyStore.rotate().getActiveKey().getKeyID();
+
+        assertThat(keyStore.current().publishedKeyIds()).containsExactly(third, second, first);
+        assertThat(keyStore.current().publishedKeySet().getKeys()).noneMatch(JWK::isPrivate);
+    }
+}
