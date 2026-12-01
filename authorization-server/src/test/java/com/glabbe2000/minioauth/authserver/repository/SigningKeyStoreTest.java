@@ -13,7 +13,7 @@ class SigningKeyStoreTest {
     private final SigningKeyStore keyStore = new SigningKeyStore(new RsaKeyFactory());
 
     @Test
-    void startsWithOneActivePrivateKeyPublishedAsPublicKey() {
+    void givenNewKeyStore_whenReadingCurrentKeys_thenOneActivePrivateKeyIsPublishedAsPublicKeyOnly() {
         SigningKeys keys = keyStore.current();
 
         assertThat(keys.getActiveKey().isPrivate()).isTrue();
@@ -22,7 +22,7 @@ class SigningKeyStoreTest {
     }
 
     @Test
-    void rotationActivatesNewKeyAndKeepsOnlyPublicPartOfOldKey() {
+    void givenActiveKey_whenRotating_thenNewKeyIsActiveAndOnlyPublicPartOfOldKeyIsKept() {
         RSAKey oldKey = keyStore.current().getActiveKey();
 
         SigningKeys rotated = keyStore.rotate();
@@ -35,7 +35,7 @@ class SigningKeyStoreTest {
     }
 
     @Test
-    void publishesNewestKeyFirstAfterSeveralRotations() {
+    void givenSeveralRotations_whenReadingPublishedKeys_thenNewestKeyComesFirstAndAllArePublic() {
         String first = keyStore.current().getActiveKey().getKeyID();
         String second = keyStore.rotate().getActiveKey().getKeyID();
         String third = keyStore.rotate().getActiveKey().getKeyID();

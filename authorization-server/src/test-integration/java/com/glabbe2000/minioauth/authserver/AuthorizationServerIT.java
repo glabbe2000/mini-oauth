@@ -34,7 +34,7 @@ class AuthorizationServerIT {
     private MockMvc mockMvc;
 
     @Test
-    void issuesSignedTokenAboutRequestedSubject() throws Exception {
+    void givenValidClientAndSubject_whenRequestingToken_thenSignedTokenWithExpectedClaimsIsIssued() throws Exception {
         String token = requestToken(SUBJECT, "hello.read");
 
         Jwt jwt = decodeWithPublishedKeys(token);
@@ -49,35 +49,35 @@ class AuthorizationServerIT {
     }
 
     @Test
-    void tokenWithoutRequestedScopeHasNoScope() throws Exception {
+    void givenNoRequestedScope_whenRequestingToken_thenTokenHasNoScope() throws Exception {
         Jwt jwt = decodeWithPublishedKeys(requestToken(SUBJECT, null));
 
         assertThat(jwt.hasClaim("scope")).isFalse();
     }
 
     @Test
-    void rejectsWrongClientSecret() throws Exception {
+    void givenWrongClientSecret_whenRequestingToken_thenInvalidClientIsReturned() throws Exception {
         mockMvc.perform(tokenRequest("subject=" + SUBJECT).with(httpBasic(CLIENT_ID, "wrong")))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.error").value("invalid_client"));
     }
 
     @Test
-    void rejectsMissingSubject() throws Exception {
+    void givenMissingSubject_whenRequestingToken_thenInvalidRequestIsReturned() throws Exception {
         mockMvc.perform(tokenRequest("").with(httpBasic(CLIENT_ID, CLIENT_SECRET)))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.error").value("invalid_request"));
     }
 
     @Test
-    void rejectsNonUuidSubject() throws Exception {
+    void givenNonUuidSubject_whenRequestingToken_thenInvalidRequestIsReturned() throws Exception {
         mockMvc.perform(tokenRequest("subject=1-1-1-1-1").with(httpBasic(CLIENT_ID, CLIENT_SECRET)))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.error").value("invalid_request"));
     }
 
     @Test
-    void jwksPublishesPublicKeysOnly() throws Exception {
+    void givenFreshServer_whenFetchingJwks_thenOnlyOnePublicKeyIsPublished() throws Exception {
         JWKSet jwks = publishedKeys();
 
         assertThat(jwks.getKeys()).hasSize(1).noneMatch(JWK::isPrivate);
@@ -85,7 +85,7 @@ class AuthorizationServerIT {
 
     @Test
     @DirtiesContext
-    void rotationSignsWithNewKeyAndKeepsOldKeyPublished() throws Exception {
+    void givenTokenSignedWithOldKey_whenRotatingKeys_thenNewTokensUseNewKeyAndBothTokensStayVerifiable() throws Exception {
         String oldToken = requestToken(SUBJECT, "hello.read");
         String oldKid = SignedJWT.parse(oldToken).getHeader().getKeyID();
 
@@ -102,7 +102,7 @@ class AuthorizationServerIT {
     }
 
     @Test
-    void rotationRequiresAdminCredentials() throws Exception {
+    void givenNoOrNonAdminCredentials_whenRotatingKeys_thenUnauthorizedIsReturned() throws Exception {
         mockMvc.perform(post("/admin/keys/rotate")).andExpect(status().isUnauthorized());
         mockMvc.perform(post("/admin/keys/rotate").with(httpBasic(CLIENT_ID, CLIENT_SECRET)))
                 .andExpect(status().isUnauthorized());

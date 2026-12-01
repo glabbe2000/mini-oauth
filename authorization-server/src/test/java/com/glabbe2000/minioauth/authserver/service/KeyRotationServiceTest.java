@@ -12,7 +12,7 @@ class KeyRotationServiceTest {
     private final KeyRotationService service = new KeyRotationService(keyStore);
 
     @Test
-    void returnsNewActiveKeyAndAllPublishedKeys() {
+    void givenActiveKey_whenRotating_thenNewActiveKeyAndAllPublishedKeysAreReturned() {
         String previousKeyId = keyStore.current().getActiveKey().getKeyID();
 
         KeyRotationModel result = service.rotate();

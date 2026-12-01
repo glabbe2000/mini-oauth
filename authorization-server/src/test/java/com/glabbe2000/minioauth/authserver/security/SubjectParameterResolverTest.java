@@ -17,22 +17,22 @@ class SubjectParameterResolverTest {
     private final SubjectParameterResolver resolver = new SubjectParameterResolver();
 
     @Test
-    void returnsCanonicalUuid() {
+    void givenLowercaseUuid_whenResolving_thenSameUuidIsReturned() {
         assertThat(resolver.resolve(Map.of("subject", UUID_LOWERCASE))).isEqualTo(UUID_LOWERCASE);
     }
 
     @Test
-    void normalizesUppercaseUuidToLowercase() {
+    void givenUppercaseUuid_whenResolving_thenLowercaseUuidIsReturned() {
         assertThat(resolver.resolve(Map.of("subject", UUID_LOWERCASE.toUpperCase()))).isEqualTo(UUID_LOWERCASE);
     }
 
     @Test
-    void rejectsMissingSubject() {
+    void givenNoSubject_whenResolving_thenInvalidRequestIsThrown() {
         assertInvalidRequest(Map.of());
     }
 
     @Test
-    void rejectsRepeatedSubject() {
+    void givenRepeatedSubject_whenResolving_thenInvalidRequestIsThrown() {
         assertInvalidRequest(Map.of("subject", new String[] {UUID_LOWERCASE, UUID_LOWERCASE}));
     }
 
@@ -47,7 +47,7 @@ class SubjectParameterResolverTest {
             " 3f2b8c1e-9d4a-4e7b-a6c5-1b2d3e4f5a6b",
             "3f2b8c1e-9d4a-4e7b-a6c5-1b2d3e4f5a6g"
     })
-    void rejectsNonCanonicalUuid(String subject) {
+    void givenNonCanonicalUuid_whenResolving_thenInvalidRequestIsThrown(String subject) {
         assertInvalidRequest(Map.of("subject", subject));
     }
 

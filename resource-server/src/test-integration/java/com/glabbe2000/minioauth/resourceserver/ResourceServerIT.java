@@ -57,26 +57,26 @@ class ResourceServerIT {
     }
 
     @Test
-    void validTokenWithScopeIsAccepted() throws Exception {
+    void givenValidTokenWithScope_whenCallingHello_thenSubjectIsGreeted() throws Exception {
         callHello(sign(publishedKey, validClaims().build()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.message").value("Hello, " + SUBJECT + "!"));
     }
 
     @Test
-    void missingTokenIsRejected() throws Exception {
+    void givenNoToken_whenCallingHello_thenUnauthorizedIsReturned() throws Exception {
         mockMvc.perform(get("/api/hello"))
                 .andExpect(status().isUnauthorized())
                 .andExpect(header().string(HttpHeaders.WWW_AUTHENTICATE, startsWith("Bearer")));
     }
 
     @Test
-    void malformedTokenIsRejected() throws Exception {
+    void givenMalformedToken_whenCallingHello_thenInvalidTokenIsReturned() throws Exception {
         assertInvalidToken(callHello("not-a-jwt"));
     }
 
     @Test
-    void expiredTokenIsRejected() throws Exception {
+    void givenExpiredToken_whenCallingHello_thenInvalidTokenIsReturned() throws Exception {
         Instant past = Instant.now().minusSeconds(600);
         JWTClaimsSet claims = validClaims()
                 .issueTime(Date.from(past)).notBeforeTime(Date.from(past)).expirationTime(Date.from(past.plusSeconds(60)))
@@ -86,41 +86,41 @@ class ResourceServerIT {
     }
 
     @Test
-    void tokenFromAnotherIssuerIsRejected() throws Exception {
+    void givenTokenFromAnotherIssuer_whenCallingHello_thenInvalidTokenIsReturned() throws Exception {
         assertInvalidToken(callHello(sign(publishedKey, validClaims().issuer("https://evil.test").build())));
     }
 
     @Test
-    void tokenForAnotherAudienceIsRejected() throws Exception {
+    void givenTokenForAnotherAudience_whenCallingHello_thenInvalidTokenIsReturned() throws Exception {
         assertInvalidToken(callHello(sign(publishedKey, validClaims().audience("another-api").build())));
     }
 
     @Test
-    void tokenSignedWithUnpublishedKeyIsRejected() throws Exception {
+    void givenTokenSignedWithUnpublishedKey_whenCallingHello_thenInvalidTokenIsReturned() throws Exception {
         assertInvalidToken(callHello(sign(newKey(), validClaims().build())));
     }
 
     @Test
-    void tokenSignedWithForgedKeyReusingPublishedKidIsRejected() throws Exception {
+    void givenTokenSignedWithForgedKeyReusingPublishedKid_whenCallingHello_thenInvalidTokenIsReturned() throws Exception {
         RSAKey forgedKey = new RSAKey.Builder(newKey()).keyID(publishedKey.getKeyID()).build();
 
         assertInvalidToken(callHello(sign(forgedKey, validClaims().build())));
     }
 
     @Test
-    void unsignedTokenIsRejected() throws Exception {
+    void givenUnsignedToken_whenCallingHello_thenInvalidTokenIsReturned() throws Exception {
         assertInvalidToken(callHello(new PlainJWT(validClaims().build()).serialize()));
     }
 
     @Test
-    void validTokenWithoutScopeIsForbidden() throws Exception {
+    void givenValidTokenWithoutScope_whenCallingHello_thenInsufficientScopeIsReturned() throws Exception {
         callHello(sign(publishedKey, validClaims().claim("scope", null).build()))
                 .andExpect(status().isForbidden())
                 .andExpect(header().string(HttpHeaders.WWW_AUTHENTICATE, containsString("insufficient_scope")));
     }
 
     @Test
-    void keyPublishedAfterFirstFetchIsPickedUpOnUnknownKid() throws Exception {
+    void givenKeyPublishedAfterFirstJwksFetch_whenCallingHelloWithTokenSignedByIt_thenJwksIsFetchedOnceMoreAndTokenIsAccepted() throws Exception {
         callHello(sign(publishedKey, validClaims().build())).andExpect(status().isOk());
         int fetchesBeforeRotation = JWKS_SERVER.requestCount();
 

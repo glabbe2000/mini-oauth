@@ -12,7 +12,7 @@ class RsaKeyFactoryTest {
     private final RsaKeyFactory factory = new RsaKeyFactory();
 
     @Test
-    void generatesRs256SigningKeyWithPrivatePart() {
+    void givenKeyFactory_whenGeneratingKey_thenRs256SigningKeyWithPrivatePartIsReturned() {
         RSAKey key = factory.generate();
 
         assertThat(key.size()).isEqualTo(RsaKeyFactory.KEY_SIZE);
@@ -22,7 +22,7 @@ class RsaKeyFactoryTest {
     }
 
     @Test
-    void generatesUniqueKeyIds() {
+    void givenKeyFactory_whenGeneratingTwoKeys_thenKeyIdsAreUnique() {
         assertThat(factory.generate().getKeyID()).isNotEqualTo(factory.generate().getKeyID());
     }
 }

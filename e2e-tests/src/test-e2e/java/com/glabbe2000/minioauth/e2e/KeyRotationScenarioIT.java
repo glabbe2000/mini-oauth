@@ -54,7 +54,7 @@ class KeyRotationScenarioIT {
     }
 
     @Test
-    void tokensSignedBeforeAndAfterRotationAreBothAccepted() {
+    void givenTokenIssuedBeforeKeyRotation_whenCallingHelloAfterRotation_thenOldAndNewTokensAreBothAccepted() {
         String tokenA = client.requestToken(SUBJECT, "hello.read");
         assertGreeted(client.callHello(tokenA));
 
@@ -67,14 +67,14 @@ class KeyRotationScenarioIT {
     }
 
     @Test
-    void tokenWithoutScopeIsForbidden() {
+    void givenTokenWithoutScope_whenCallingHello_thenForbiddenIsReturned() {
         String token = client.requestToken(SUBJECT, null);
 
         assertThat(client.callHello(token).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
     }
 
     @Test
-    void tamperedTokenIsRejected() {
+    void givenTamperedToken_whenCallingHello_thenUnauthorizedIsReturned() {
         String token = client.requestToken(SUBJECT, "hello.read");
         String tampered = token.substring(0, token.length() - 4) + "AAAA";
 

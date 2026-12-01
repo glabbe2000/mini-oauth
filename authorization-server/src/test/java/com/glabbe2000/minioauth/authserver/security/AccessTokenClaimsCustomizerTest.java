@@ -33,7 +33,7 @@ class AccessTokenClaimsCustomizerTest {
             new AccessTokenClaimsCustomizer(new SubjectParameterResolver(), new TokenProperties("hello-api"));
 
     @Test
-    void setsSubjectAudienceAndClientId() {
+    void givenClientCredentialsGrantWithValidSubject_whenCustomizing_thenSubjectAudienceAndClientIdAreSet() {
         JwtEncodingContext context = accessTokenContext(Map.of("subject", SUBJECT));
 
         customizer.customize(context);
@@ -45,7 +45,7 @@ class AccessTokenClaimsCustomizerTest {
     }
 
     @Test
-    void rejectsInvalidSubject() {
+    void givenClientCredentialsGrantWithInvalidSubject_whenCustomizing_thenOAuth2AuthenticationExceptionIsThrown() {
         JwtEncodingContext context = accessTokenContext(Map.of("subject", "alice"));
 
         assertThatThrownBy(() -> customizer.customize(context)).isInstanceOf(OAuth2AuthenticationException.class);
